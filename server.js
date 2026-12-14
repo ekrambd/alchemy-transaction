@@ -9,6 +9,39 @@ function sendJSON(res, code, data) {
     res.end(JSON.stringify(data));
 }
 
+function parseRequestBody(req, rawBody) {
+    const contentType = (req.headers["content-type"] || "").toLowerCase();
+
+    if (contentType.includes("multipart/form-data")) {
+        const boundaryMatch = contentType.match(/boundary=(?:"([^"]+)"|([^;\s]+))/i);
+        if (!boundaryMatch) return {};
+        const boundary = boundaryMatch[1] || boundaryMatch[2];
+        const parts = rawBody.split(`--${boundary}`);
+        const result = {};
+
+        for (const part of parts) {
+            const headerEnd = part.indexOf("\r\n\r\n");
+            if (headerEnd === -1) continue;
+            const headers = part.slice(0, headerEnd);
+            const nameMatch = headers.match(/name="([^"]+)"/i);
+            if (!nameMatch) continue;
+            let value = part.slice(headerEnd + 4);
+            if (value.endsWith("\r\n")) {
+                value = value.slice(0, -2);
+            }
+            result[nameMatch[1]] = value;
+        }
+        return result;
+    }
+
+    if (contentType.includes("application/x-www-form-urlencoded")) {
+        return Object.fromEntries(new URLSearchParams(rawBody));
+    }
+
+    if (!rawBody.trim()) return {};
+    return JSON.parse(rawBody);
+}
+
 const server = http.createServer(async (req, res) => {
 
     console.log("Incoming request:", req.method, req.url);
@@ -136,16 +169,14 @@ const server = http.createServer(async (req, res) => {
         req.on("end", async () => {
             try {
                 let data = {};
-                if (body.trim()) {
-                    try {
-                        data = JSON.parse(body);
-                    } catch (err) {
-                        return sendJSON(res, 422, {
-                            status: false,
-                            message: "Please fill all required fields.",
-                            errors: { body: ["Invalid JSON"] }
-                        });
-                    }
+                try {
+                    data = parseRequestBody(req, body);
+                } catch (err) {
+                    return sendJSON(res, 422, {
+                        status: false,
+                        message: "Please fill all required fields.",
+                        errors: { body: ["Invalid request body"] }
+                    });
                 }
 
                 const required = ["email", "body", "subject", "name"];
