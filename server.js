@@ -130,6 +130,77 @@ const server = http.createServer(async (req, res) => {
         return;
     }
 
+    if (req.method === "POST" && req.url === "/send-email-alchemy") {
+        let body = "";
+        req.on("data", chunk => body += chunk);
+        req.on("end", async () => {
+            try {
+                let data = {};
+                if (body.trim()) {
+                    try {
+                        data = JSON.parse(body);
+                    } catch (err) {
+                        return sendJSON(res, 422, {
+                            status: false,
+                            message: "Please fill all required fields.",
+                            errors: { body: ["Invalid JSON"] }
+                        });
+                    }
+                }
+
+                const required = ["email", "body", "subject", "name"];
+                const errors = {};
+                for (const field of required) {
+                    if (typeof data[field] !== "string" || !data[field].trim()) {
+                        errors[field] = [`The ${field} field is required.`];
+                    }
+                }
+
+                if (Object.keys(errors).length > 0) {
+                    return sendJSON(res, 422, {
+                        status: false,
+                        message: "Please fill all required fields.",
+                        errors
+                    });
+                }
+
+                const resendRes = await fetch("https://api.resend.com/emails", {
+                    method: "POST",
+                    headers: {
+                        "Authorization": `Bearer ${process.env.RESEND_API_KEY}`,
+                        "Content-Type": "application/json"
+                    },
+                    body: JSON.stringify({
+                        from: "Alchemy <info@alchemytrader.org>",
+                        to: data.email,
+                        subject: data.subject,
+                        html: `<p>${data.body}</p>`
+                    })
+                });
+
+                if (resendRes.status === 200) {
+                    return sendJSON(res, 200, {
+                        status: true,
+                        message: "Please check your email inbox or spam to get OTP"
+                    });
+                }
+
+                return sendJSON(res, 500, {
+                    status: false,
+                    message: "Something Went Wrong"
+                });
+            } catch (err) {
+                return sendJSON(res, 500, {
+                    status: false,
+                    code: err.code || 0,
+                    message: err.message
+                });
+            }
+        });
+
+        return;
+    }
+
     sendJSON(res, 404, { status: false, message: "Not Found", data: {} });
 });
 
